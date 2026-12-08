@@ -5,6 +5,11 @@ PROTO_OBJ = $(patsubst dataplane/proto/sai/%.proto, dataplane/proto/sai/%.pb.o, 
 GRPC_OBJ = $(patsubst dataplane/proto/sai/%.proto, dataplane/proto/sai/%.grpc.pb.o, $(PROTOS))
 SAI_SRC = $(wildcard dataplane/standalone/sai/*.cc)
 SAI_OBJ = $(patsubst dataplane/standalone/sai/%.cc, dataplane/standalone/sai/%.o, $(SAI_SRC))
+# Apply baseline flags even when the caller provides its own build flags.
+HARDENING_CXXFLAGS = -O2 -fstack-protector-strong
+HARDENING_CPPFLAGS = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2
+HARDENING_LDFLAGS = -Wl,-z,relro -Wl,-z,now
+
 
 LEMMING_SRC_DIR := $(CURDIR)/lemming
 LUCIUS_BAZEL_TARGET := //dataplane/standalone/lucius:lucius
@@ -19,13 +24,13 @@ $(PROTO_SRC) $(PROTO_GRPC_SRC) &:
 	protoc dataplane/proto/sai/*.proto --cpp_out=. --grpc_out=. --plugin=protoc-gen-grpc=`which grpc_cpp_plugin` --experimental_allow_proto3_optional
 
 dataplane/proto/sai/%.pb.o: dataplane/proto/sai/%.pb.cc
-	g++ -fPIC -c $< -I . -o $@
+	$(CXX) $(CPPFLAGS) $(HARDENING_CPPFLAGS) $(CXXFLAGS) $(HARDENING_CXXFLAGS) -fPIC -c $< -I . -o $@
 
 dataplane/proto/sai/%.grpc.pb.o:  dataplane/proto/sai/%.grpc.pb.cc
-	g++ -fPIC -c $< -I . -o $@
+	$(CXX) $(CPPFLAGS) $(HARDENING_CPPFLAGS) $(CXXFLAGS) $(HARDENING_CXXFLAGS) -fPIC -c $< -I . -o $@
 
 dataplane/standalone/sai/%.o: dataplane/standalone/sai/%.cc $(PROTO_SRC)
-	g++ -fPIC -c $< -o $@ -I . -I external/com_github_opencomputeproject_sai -I external/com_github_opencomputeproject_sai/inc  -I external/com_github_opencomputeproject_sai/experimental
+	$(CXX) $(CPPFLAGS) $(HARDENING_CPPFLAGS) $(CXXFLAGS) $(HARDENING_CXXFLAGS) -fPIC -c $< -o $@ -I . -I external/com_github_opencomputeproject_sai -I external/com_github_opencomputeproject_sai/inc  -I external/com_github_opencomputeproject_sai/experimental
 
 protos: $(PROTO_OBJ)
 grpc: $(GRPC_OBJ)
@@ -35,10 +40,10 @@ ENTRYPOINT_OBJ = entrypoint.o
 
 # Add a rule to compile it separately
 $(ENTRYPOINT_OBJ): entrypoint.cc $(PROTO_SRC)
-	g++ -fPIC -c entrypoint.cc -o $@ -I . -I external/com_github_opencomputeproject_sai -I external/com_github_opencomputeproject_sai/inc -I external/com_github_opencomputeproject_sai/experimental
+	$(CXX) $(CPPFLAGS) $(HARDENING_CPPFLAGS) $(CXXFLAGS) $(HARDENING_CXXFLAGS) -fPIC -c entrypoint.cc -o $@ -I . -I external/com_github_opencomputeproject_sai -I external/com_github_opencomputeproject_sai/inc -I external/com_github_opencomputeproject_sai/experimental
 
 libsai.so: $(PROTO_OBJ) $(GRPC_OBJ) $(SAI_OBJ) $(ENTRYPOINT_OBJ)
-	g++ -fPIC -o libsai.so -shared $(ENTRYPOINT_OBJ) dataplane/proto/sai/*.o dataplane/standalone/sai/*.o -lglog -lprotobuf -lgrpc++ -I . -I external/com_github_opencomputeproject_sai -I external/com_github_opencomputeproject_sai/inc -I external/com_github_opencomputeproject_sai/experimental
+	$(CXX) -fPIC -o libsai.so -shared $(ENTRYPOINT_OBJ) dataplane/proto/sai/*.o dataplane/standalone/sai/*.o $(LDFLAGS) $(HARDENING_LDFLAGS) -lglog -lprotobuf -lgrpc++ -I . -I external/com_github_opencomputeproject_sai -I external/com_github_opencomputeproject_sai/inc -I external/com_github_opencomputeproject_sai/experimental
 
 check-docker:
 	@if ! docker info >/dev/null 2>&1; then \
